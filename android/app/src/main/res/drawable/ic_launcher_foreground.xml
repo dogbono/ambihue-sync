@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Neónová žiara pod hlavným prstencom -->
+    <path
+        android:pathData="M54,25 A29,29 0 1,1 54,83 A29,29 0 1,1 54,25 Z"
+        android:strokeWidth="8.5"
+        android:strokeAlpha="0.32">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="24"
+                android:startY="28"
+                android:endX="84"
+                android:endY="80"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#B5179E"/>
+                <item android:offset="0.48" android:color="#3A86FF"/>
+                <item android:offset="1.0" android:color="#10E89E"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Vonkajší tenký prstenec pri okraji ikony -->
+    <path
+        android:pathData="M54,21.5 A32.5,32.5 0 1,1 54,86.5 A32.5,32.5 0 1,1 54,21.5 Z"
+        android:strokeWidth="1.5"
+        android:strokeAlpha="0.72">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="22"
+                android:startY="26"
+                android:endX="86"
+                android:endY="82"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#C77DFF"/>
+                <item android:offset="0.48" android:color="#4CC9F0"/>
+                <item android:offset="1.0" android:color="#64DFDF"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Hlavný neónový prstenec -->
+    <path
+        android:pathData="M54,25 A29,29 0 1,1 54,83 A29,29 0 1,1 54,25 Z"
+        android:strokeWidth="4.2">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="25"
+                android:startY="28"
+                android:endX="83"
+                android:endY="80"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#A838FF"/>
+                <item android:offset="0.48" android:color="#3A86FF"/>
+                <item android:offset="1.0" android:color="#10E89E"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Vnútorný tmavý kruh -->
+    <path
+        android:pathData="M54,28.5 A25.5,25.5 0 1,1 54,79.5 A25.5,25.5 0 1,1 54,28.5 Z"
+        android:fillColor="#0E1624"/>
+
+    <!-- Vnútorný jemný obrysový prstenec -->
+    <path
+        android:pathData="M54,29.8 A24.2,24.2 0 1,1 54,78.2 A24.2,24.2 0 1,1 54,29.8 Z"
+        android:strokeWidth="1.0"
+        android:strokeAlpha="0.35"
+        android:strokeColor="#64DFDF"/>
+
+    <!-- Horný pravý oddelený oblúk -->
+    <path
+        android:pathData="M44.68,42.89 A14.5,14.5 0 0,1 68.01,57.75"
+        android:strokeWidth="5.2"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="42"
+                android:startY="41"
+                android:endX="69"
+                android:endY="60"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFFF"/>
+                <item android:offset="1.0" android:color="#B8F2E6"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Dolný ľavý oddelený oblúk -->
+    <path
+        android:pathData="M62.32,65.88 A14.5,14.5 0 0,1 39.99,50.25"
+        android:strokeWidth="5.2"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="39"
+                android:startY="49"
+                android:endX="64"
+                android:endY="67"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#F4F8FF"/>
+                <item android:offset="1.0" android:color="#9EECE6"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Stredový bod -->
+    <path android:pathData="M54,47.8 A6.2,6.2 0 1,1 54,60.2 A6.2,6.2 0 1,1 54,47.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="48"
+                android:startY="48"
+                android:endX="60"
+                android:endY="60"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFFF"/>
+                <item android:offset="1.0" android:color="#B8F2E6"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
