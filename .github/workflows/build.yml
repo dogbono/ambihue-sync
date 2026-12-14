@@ -1,64 +1,328 @@
-name: Build APK
-
-on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: android
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-      - name: Version
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "VERSION_NAME=${GITHUB_REF#refs/tags/v}" >> $GITHUB_ENV; fi
-          echo "VERSION_CODE=${{ github.run_number }}" >> $GITHUB_ENV
-      - name: Signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
-        run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
-            echo "SIGNING_KEYSTORE=$RUNNER_TEMP/release.p12" >> $GITHUB_ENV
-          else
-            # forks / no secrets: sign with a throw-away debug key
-            mkdir -p ~/.config/.android
-            keytool -genkeypair -keystore ~/.config/.android/debug.keystore -storepass android -keypass android \
-              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
-      - name: Build
-        env:
-          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ambihue
-        run: gradle --no-daemon assembleRelease
-      - name: Rename
-        run: cp app/build/outputs/apk/release/app-release.apk ../AmbiHueSync.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: AmbiHueSync-apk
-          path: AmbiHueSync.apk
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: AmbiHueSync.apk
+name: Build AmbiHue APKs (TV + Mobile Controller with QR)
+​on:
+push:
+branches: [ main, master ]
+workflow_dispatch:
+​permissions:
+contents: write
+​jobs:
+build-apks:
+runs-on: ubuntu-latest
+​steps:
+- name: Checkout repository
+uses: actions/checkout@v4
+​- name: Set up JDK 17
+uses: actions/setup-java@v4
+with:
+java-version: '17'
+distribution: 'temurin'
+​- name: Set up Gradle
+uses: gradle/actions/setup-gradle@v4
+with:
+gradle-version: '8.7'
+​- name: Install image tools and latest Apktool
+run: |
+sudo apt-get update
+sudo apt-get install -y librsvg2-bin python3-pil unzip curl
+curl -L -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar
+​- name: Prepare Custom Icon and TV Banner
+run: |
+cat << 'EOF' > generate_icons.py
+import glob, os, subprocess
+from PIL import Image, ImageDraw
+​fallback_svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+<linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+<stop offset="0%" stop-color="#172030"/>
+<stop offset="100%" stop-color="#0E141F"/>
+</linearGradient>
+<linearGradient id="ringGrad" x1="10%" y1="15%" x2="90%" y2="85%">
+<stop offset="0%" stop-color="#C026D3"/>
+<stop offset="35%" stop-color="#7C3AED"/>
+<stop offset="68%" stop-color="#0EA5E9"/>
+<stop offset="100%" stop-color="#10B981"/>
+</linearGradient>
+<linearGradient id="innerGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+<stop offset="0%" stop-color="#FFFFFF"/>
+<stop offset="100%" stop-color="#CFFAFE"/>
+</linearGradient>
+</defs>
+<rect width="512" height="512" rx="112" fill="url(#bgGrad)"/>
+<circle cx="256" cy="256" r="218" fill="none" stroke="url(#ringGrad)" stroke-width="8" opacity="0.7"/>
+<circle cx="256" cy="256" r="192" fill="none" stroke="url(#ringGrad)" stroke-width="24"/>
+<circle cx="256" cy="256" r="164" fill="none" stroke="url(#ringGrad)" stroke-width="5" opacity="0.85"/>
+<path d="M 190 156 A 118 118 0 0 1 364 295" fill="none" stroke="url(#innerGrad)" stroke-width="34" stroke-linecap="round"/>
+<path d="M 312 358 A 118 118 0 0 1 146 232" fill="none" stroke="url(#innerGrad)" stroke-width="34" stroke-linecap="round"/>
+<circle cx="256" cy="256" r="38" fill="url(#innerGrad)"/>
+</svg>'''
+​os.makedirs("generated_res/values", exist_ok=True)
+os.makedirs("generated_res/mipmap-anydpi-v26", exist_ok=True)
+os.makedirs("generated_res/drawable-xhdpi", exist_ok=True)
+​png_candidates = [p for p in glob.glob("*.png") if p not in ("master_icon.png", "master_icon_round.png", "master_banner.png")]
+if os.path.exists("custom_icon.png"):
+master = Image.open("custom_icon.png").convert("RGBA").resize((1024, 1024), Image.LANCZOS)
+elif png_candidates:
+master = Image.open(png_candidates[0]).convert("RGBA").resize((1024, 1024), Image.LANCZOS)
+elif os.path.exists("ambihue_icon.svg"):
+subprocess.run(["rsvg-convert", "-w", "1024", "-h", "1024", "ambihue_icon.svg", "-o", "master_icon.png"], check=True)
+master = Image.open("master_icon.png").convert("RGBA")
+else:
+with open("fallback_icon.svg", "w") as f:
+f.write(fallback_svg)
+subprocess.run(["rsvg-convert", "-w", "1024", "-h", "1024", "fallback_icon.svg", "-o", "master_icon.png"], check=True)
+master = Image.open("master_icon.png").convert("RGBA")
+​master.save("master_icon.png")
+​mask = Image.new("L", (1024, 1024), 0)
+ImageDraw.Draw(mask).ellipse((0, 0, 1024, 1024), fill=255)
+round_master = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+round_master.paste(master, (0, 0), mask)
+round_master.save("master_icon_round.png")
+​densities = {
+"mdpi": (48, 108),
+"hdpi": (72, 162),
+"xhdpi": (96, 216),
+"xxhdpi": (144, 324),
+"xxxhdpi": (192, 432),
+}
+​for dpi, (legacy_sz, fg_sz) in densities.items():
+out_dir = f"generated_res/mipmap-{dpi}"
+os.makedirs(out_dir, exist_ok=True)
+master.resize((legacy_sz, legacy_sz), Image.LANCZOS).save(f"{out_dir}/ic_launcher.png")
+round_master.resize((legacy_sz, legacy_sz), Image.LANCZOS).save(f"{out_dir}/ic_launcher_round.png")
+inner_sz = int(fg_sz * 0.68)
+fg_canvas = Image.new("RGBA", (fg_sz, fg_sz), (0, 0, 0, 0))
+offset = (fg_sz - inner_sz) // 2
+fg_canvas.paste(master.resize((inner_sz, inner_sz), Image.LANCZOS), (offset, offset))
+fg_canvas.save(f"{out_dir}/ic_launcher_foreground.png")
+​with open("generated_res/values/ic_launcher_background.xml", "w") as f:
+f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#121B28</color>\n</resources>\n')
+​adaptive_xml = '''<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+<background android:drawable="@color/ic_launcher_background"/>
+<foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+</adaptive-icon>
+'''
+with open("generated_res/mipmap-anydpi-v26/ic_launcher.xml", "w") as f:
+f.write(adaptive_xml)
+with open("generated_res/mipmap-anydpi-v26/ic_launcher_round.xml", "w") as f:
+f.write(adaptive_xml)
+​banner = Image.new("RGBA", (320, 180), (18, 27, 40, 255))
+icon_for_banner = master.resize((128, 128), Image.LANCZOS)
+banner.paste(icon_for_banner, ((320 - 128) // 2, (180 - 128) // 2), icon_for_banner)
+banner.save("master_banner.png")
+banner.save("generated_res/drawable-xhdpi/tv_banner.png")
+banner.save("generated_res/drawable-xhdpi/banner.png")
+EOF
+python3 generate_icons.py
+​- name: Accept Android SDK Licenses
+run: |
+if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+fi
+​- name: Build Mobile Controller APK (Material 3 Expressive + QR Rescan)
+if: hashFiles('MainActivity.kt') != ''
+run: |
+mkdir -p dist
+mkdir -p mobile-controller/app/src/main/java/sk/ambihue/controller
+mkdir -p mobile-controller/app/src/main/res
+cp -r generated_res/* mobile-controller/app/src/main/res/
+cp MainActivity.kt mobile-controller/app/src/main/java/sk/ambihue/controller/MainActivity.kt
+​cat << 'EOF' > mobile-controller/gradle.properties
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+android.enableJetifier=true
+EOF
+​cat << 'EOF' > mobile-controller/settings.gradle.kts
+pluginManagement {
+repositories {
+google()
+mavenCentral()
+gradlePluginPortal()
+}
+}
+dependencyResolutionManagement {
+repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+repositories {
+google()
+mavenCentral()
+}
+}
+rootProject.name = "AmbiHueController"
+include(":app")
+EOF
+​cat << 'EOF' > mobile-controller/build.gradle.kts
+plugins {
+id("com.android.application") version "8.5.0" apply false
+id("org.jetbrains.kotlin.android") version "2.0.0" apply false
+}
+EOF
+​cat << 'EOF' > mobile-controller/app/build.gradle.kts
+plugins {
+id("com.android.application")
+id("org.jetbrains.kotlin.android")
+}
+​android {
+namespace = "sk.ambihue.controller"
+compileSdk = 34
+​defaultConfig {
+applicationId = "sk.ambihue.controller"
+minSdk = 26
+targetSdk = 34
+versionCode = 2
+versionName = "1.1"
+}
+​buildTypes {
+release {
+isMinifyEnabled = false
+}
+}
+​compileOptions {
+sourceCompatibility = JavaVersion.VERSION_17
+targetCompatibility = JavaVersion.VERSION_17
+}
+​kotlinOptions {
+jvmTarget = "17"
+}
+}
+​dependencies {
+implementation("androidx.core:core-ktx:1.13.1")
+implementation("androidx.appcompat:appcompat:1.7.0")
+implementation("androidx.activity:activity-ktx:1.9.0")
+implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.3")
+implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+implementation("com.google.android.material:material:1.12.0")
+implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+}
+EOF
+​cat << 'EOF' > mobile-controller/app/src/main/AndroidManifest.xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+​<application
+android:allowBackup="true"
+android:icon="@mipmap/ic_launcher"
+android:roundIcon="@mipmap/ic_launcher_round"
+android:label="AmbiHue"
+android:supportsRtl="true"
+android:usesCleartextTraffic="true"
+android:theme="@style/Theme.Material3.Dark.NoActionBar">
+<meta-data
+android:name="com.google.mlkit.vision.DEPENDENCIES"
+android:value="barcode_ui" />
+<activity
+android:name=".MainActivity"
+android:exported="true"
+android:windowSoftInputMode="adjustResize">
+<intent-filter>
+<action android:name="android.intent.action.MAIN" />
+<category android:name="android.intent.category.LAUNCHER" />
+</intent-filter>
+</activity>
+</application>
+</manifest>
+EOF
+​cd mobile-controller
+gradle assembleDebug --no-daemon --stacktrace
+cd ..
+cp mobile-controller/app/build/outputs/apk/debug/app-debug.apk dist/AmbiHue-Mobile-Controller.apk
+​- name: Build TV APK (Popup + Remote + Custom Icon)
+run: |
+mkdir -p dist
+cat << 'EOF' > download_apk.py
+import json, urllib.request
+​api_url = "https://api.github.com/repos/doc-clemens/ambihue-sync/releases/tags/v0.7.1"
+req = urllib.request.Request(api_url, headers={"User-Agent": "GitHub-Actions"})
+data = json.loads(urllib.request.urlopen(req).read().decode())
+apks = [a["browser_download_url"] for a in data.get("assets", []) if a["name"].endswith(".apk")]
+if not apks:
+raise RuntimeError("V release v0.7.1 nebol najdeny ziadny .apk subor!")
+urllib.request.urlretrieve(apks[0], "orig_tv.apk")
+EOF
+python3 download_apk.py
+​java -jar apktool.jar d -f -s orig_tv.apk -o decoded_tv
+​cat << 'EOF' > patch_decoded_apk.py
+import os, re
+import xml.etree.ElementTree as ET
+from PIL import Image
+​master = Image.open("master_icon.png").convert("RGBA")
+round_m = Image.open("master_icon_round.png").convert("RGBA")
+banner = Image.open("master_banner.png").convert("RGBA")
+​res_root = "decoded_tv/res"
+for root, dirs, files in os.walk(res_root):
+for f in files:
+if f.endswith((".png", ".webp")):
+full_path = os.path.join(root, f)
+try:
+with Image.open(full_path) as orig:
+w, h = orig.size
+if "banner" in f.lower() or (w >= 300 and h < w * 0.7):
+banner.resize((w, h), Image.LANCZOS).save(full_path)
+elif "round" in f.lower():
+round_m.resize((w, h), Image.LANCZOS).save(full_path)
+elif "foreground" in f.lower():
+inner = int(min(w, h) * 0.68)
+canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+canvas.paste(master.resize((inner, inner), Image.LANCZOS), ((w - inner) // 2, (h - inner) // 2))
+canvas.save(full_path)
+elif "launcher" in f.lower() or "icon" in f.lower():
+master.resize((w, h), Image.LANCZOS).save(full_path)
+except Exception:
+pass
+​manifest_path = "decoded_tv/AndroidManifest.xml"
+ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+tree = ET.parse(manifest_path)
+root_el = tree.getroot()
+app_el = root_el.find("application")
+​if app_el is not None:
+for act in app_el.findall("activity"):
+act_name = act.get(f"{ANDROID_NS}name", "")
+is_launcher = any(
+"LAUNCHER" in cat.get(f"{ANDROID_NS}name", "")
+for inf in act.findall("intent-filter")
+for cat in inf.findall("category")
+)
+if is_launcher or "MainActivity" in act_name:
+act.set(f"{ANDROID_NS}theme", "@style/AmbiHuePopupTheme")
+​tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
+​os.makedirs("decoded_tv/res/values", exist_ok=True)
+os.makedirs("decoded_tv/res/drawable", exist_ok=True)
+​with open("decoded_tv/res/drawable/ambihue_popup_bg.xml", "w", encoding="utf-8") as f:
+f.write('''<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<solid android:color="#EB111824"/>
+<corners android:radius="24dp"/>
+<stroke android:width="2dp" android:color="#7C3AED"/>
+</shape>
+''')
+​with open("decoded_tv/res/values/ambihue_popup_styles.xml", "w", encoding="utf-8") as f:
+f.write('''<?xml version="1.0" encoding="utf-8"?>
+<resources>
+<style name="AmbiHuePopupTheme" parent="@android:style/Theme.Material.Dialog">
+<item name="android:windowNoTitle">true</item>
+<item name="android:windowActionBar">false</item>
+<item name="android:windowIsFloating">true</item>
+<item name="android:windowIsTranslucent">true</item>
+<item name="android:windowBackground">@drawable/ambihue_popup_bg</item>
+<item name="android:backgroundDimEnabled">true</item>
+<item name="android:backgroundDimAmount">0.35</item>
+<item name="android:windowCloseOnTouchOutside">true</item>
+<item name="android:windowMinWidthMajor">52%</item>
+<item name="android:windowMinWidthMinor">65%</item>
+</style>
+</resources>
+''')
+EOF
+python3 patch_decoded_apk.py
+​java -jar apktool.jar b --use-aapt2 decoded_tv -o unsigned_tv.apk
+BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)
+"$BUILD_TOOLS/zipalign" -p -f 4 unsigned_tv.apk aligned_tv.apk
+keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+"$BUILD_TOOLS/apksigner" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out dist/AmbiHue-TV-CustomIcon.apk aligned_tv.apk
+​- name: Upload Compiled APKs
+uses: actions/upload-artifact@v4
+with:
+name: AmbiHue-APKs
+path: dist/*.apk
